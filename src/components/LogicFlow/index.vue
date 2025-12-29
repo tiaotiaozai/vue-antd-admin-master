@@ -28,8 +28,24 @@
 					加载JSON文件
 				</a-button>
 			</a-upload>
+			<a-button @click="clearData">
+				<template #icon><DeleteOutlined /></template>
+				清空
+			</a-button>
+			<a-button @click="viewData">
+				<template #icon><EyeOutlined /></template>
+				查看数据
+			</a-button>
 		</div>
 		<div id="flow"></div>
+		<a-modal
+			v-model:visible="dataVisible"
+			title="流程图数据"
+			width="800px"
+			:footer="null"
+		>
+			<pre style="max-height: 600px; overflow: auto; background-color: #f5f5f5; padding: 15px; border-radius: 4px;">{{ currentData }}</pre>
+		</a-modal>
 	</div>
 </template>
 
@@ -39,14 +55,16 @@ import LogicFlow from '@logicflow/core'
 import { Control, Menu, DndPanel, SelectionSelect } from '@logicflow/extension'
 import '@logicflow/core/dist/style/index.css'
 import '@logicflow/extension/lib/style/index.css'
-import { registerCircle, registerRect, registerDiamond } from './registerNode'
+import { registerCircle, registerRect, registerDiamond, registerUserTask } from './registerNode'
 import { message } from 'ant-design-vue'
 import {
 	SaveOutlined,
 	DatabaseOutlined,
 	PictureOutlined,
 	FolderOpenOutlined,
-	UploadOutlined
+	UploadOutlined,
+	DeleteOutlined,
+	EyeOutlined
 } from '@ant-design/icons-vue'
 
 LogicFlow.use(Control) // 控制面板
@@ -61,7 +79,9 @@ export default {
 		DatabaseOutlined,
 		PictureOutlined,
 		FolderOpenOutlined,
-		UploadOutlined
+		UploadOutlined,
+		DeleteOutlined,
+		EyeOutlined
 	},
 	props: {
 		nodeData: {
@@ -75,6 +95,8 @@ export default {
 		const lf = ref(null)
 		const saving = ref(false)
 		const exporting = ref(false)
+		const dataVisible = ref(false)
+		const currentData = ref('')
 		const config = reactive({
 			stopScrollGraph: true,
 			stopZoomGraph: true,
@@ -143,6 +165,7 @@ export default {
 			registerCircle(lf.value)
 			registerRect(lf.value)
 			registerDiamond(lf.value)
+			registerUserTask(lf.value)
 
 			lf.value.setPatternItems([
 				{
@@ -164,13 +187,14 @@ export default {
 						'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAAH6ji2bAAAABGdBTUEAALGPC/xhBQAAAnBJREFUOBGdVL1rU1EcPfdGBddmaZLiEhdx1MHZQXApraCzQ7GKLgoRBxMfcRELuihWKcXFRcEWF8HBf0DdDCKYRZpnl7p0svLe9Zzbd29eQhTbC8nv+9zf130AT63jvooOGS8Vf9Nt5zxba7sXQwODfkWpkbjTQfCGUd9gIp3uuPP8bZ946g56dYQvnBg+b1HB8VIQmMFrazKcKSvFW2dQTxJnJdQ77urmXWOMBCmXM2Rke4S7UAW+/8ywwFoewmBps2tu7mbTdp8VMOkIRAkKfrVawalJTtIliclFbaOBqa0M2xImHeVIfd/nKAfVq/LGnPss5Kh00VEdSzfwnBXPUpmykNss4lUI9C1ga+8PNrBD5YeqRY2Zz8PhjooIbfJXjowvQJBqkmEkVnktWhwu2SM7SMx7Cj0N9IC0oQXRo8xwAGzQms+xrB/nNSUWVveI48ayrFGyC2+E2C+aWrZHXvOuz+CiV6iycWe1Rd1Q6+QUG07nb5SbPrL4426d+9E1axKjY3AoRrlEeSQo2Eu0T6BWAAr6COhTcWjRaYfKG5csnvytvUr/WY4rrPMB53Uo7jZRjXaG6/CFfNMaXEu75nG47X+oepU7PKJvvzGDY1YLSKHJrK7vFUwXKkaxwhCW3u+sDFMVrIju54RYYbFKpALZAo7sB6wcKyyrd+aBMryMT2gPyD6GsQoRFkGHr14TthZni9ck0z+Pnmee460mHXbRAypKNy3nuMdrWgVKj8YVV8E7PSzp1BZ9SJnJAsXdryw/h5ctboUVi4AFiCd+lQaYMw5z3LGTBKjLQOeUF35k89f58Vv/tGh+l+PE/wG0rgfIUbZK5AAAAABJRU5ErkJggg=='
 				},
 				{
-					type: 'rect',
-					text: '节点',
-					label: '节点',
+					type: 'userTask',
+					text: '用户任务',
+					label: '用户任务',
 					icon:
 						'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABMAAAATCAYAAAEFVwZaAAAABGdBTUEAALGPC/xhBQAAAqlJREFUOBF9VM9rE0EUfrMJNUKLihGbpLGtaCOIR8VjQMGDePCgCCIiCNqzCAp2MyYUCXhUtF5E0D+g1t48qAd7CCLqQUQKEWkStcEfVGlLdp/fm3aW2QQdyLzf33zz5m2IsAZ9XhDpyaaIZkTS4ASzK41TFao88GuJ3hsr2pAbipHxuSYyKRugagICGANkfFnNh3HeE2N0b3nN2cgnpcictw5veJIzxmDamSlxxQZicq/mflxhbaH8BLRbuRwNtZp0JAhoplVRUdzmCe/vO27wFuuA3S5qXruGdboy5/PRGFsbFGKo/haRtQHIrM83bVeTrOgNhZReWaYGnE4aUQgTJNvijJFF4jQ8BxJE5xfKatZWmZcTQ+BVgh7s8SgPlCkcec4mGTmieTP4xd7PcpIEg1TX6gdeLW8rTVMVLVvb7ctXoH0Cydl2QOPJBG21STE5OsnbweVYzAnD3A7PVILuY0yiiyDwSm2g441r6rMSgp6iK42yqroI2QoXeJVeA+YeZSa47gZdXaZWQKTrG93rukk/l2Al6Kzh5AZEl7dDQy+JjgFahQjRopSxPbrbvK7GRe9ePWBo1wcU7sYrFZtavXALwGw/7Dnc50urrHJuTPSoO2IMV3gUQGNg87IbSOIY9BpiT9HV7FCZ94nPXb3MSnwHn/FFFE1vG6DTby+r31KAkUktB3Qf6ikUPWxW1BkXSPQeMHHiW0+HAd2GelJsZz1OJegCxqzl+CLVHa/IibuHeJ1HAKzhuDR+ymNaRFM+4jU6UWKXorRmbyqkq/D76FffevwdCp+jN3UAN/C9JRVTDuOxC/oh+EdMnqIOrlYteKSfadVRGLJFJPSB/ti/6K8f0CNymg/iH2gO/f0DwE0yjAFO6l8JaR5j0VPwPwfaYHqOqrCI319WzwhwzNW/aQAAAABJRU5ErkJggg==',
 					cls: 'important-node',
 					properties: {
+						title: '用户任务',
 						subtitle: '',
 						description: ''
 					}
@@ -424,18 +448,33 @@ export default {
 			return false // 阻止上传
 		}
 
+		// 🧹 清空画布
+		const clearData = () => {
+			if (lf.value) {
+				lf.value.render({})
+				message.success('画布已清空')
+			}
+		}
+
+		// 👁️ 查看数据
+		const viewData = () => {
+			if (lf.value) {
+				const data = lf.value.getGraphData()
+				currentData.value = JSON.stringify(data, null, 2)
+				dataVisible.value = true
+			}
+		}
+
 		const updateNodeContent = (nodeId, content) => {
 			const nodeData = lf.value.getNodeData(nodeId)
-			console.log(122,nodeId)
-			console.log(333,nodeData)
+			// console.log(122,nodeId)
+			// console.log(333,nodeData)
 			if (nodeData) {
 				lf.value.setNodeData({
 					...nodeData,
 					properties: {
 						...nodeData.properties,
-						title: content.title || nodeData.properties?.title,
-						subtitle: content.subtitle || nodeData.properties?.subtitle,
-						description: content.description || nodeData.properties?.description
+						...content
 					}
 				})
 			}
@@ -463,7 +502,11 @@ export default {
 			saveToLocalStorage,
 			exportAsImage,
 			loadFromLocalStorage,
-			loadFromFile
+			loadFromFile,
+			clearData,
+			viewData,
+			dataVisible,
+			currentData
 			// setEdgeTextStyle
 		}
 	}
